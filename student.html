@@ -53,6 +53,73 @@
     .staff-cancel small { display: block; font-weight: 400; color: #3b2314; margin-top: 4px; }
     .staff-cancel button { margin-top: 8px; }
     .sched-timer { font-weight: 900; color: #d9482b; font-variant-numeric: tabular-nums; }
+
+    /* ---- schedule entry (clock button + transparent popup) ---- */
+    .sched-entry {
+      width: 100%; text-align: left; font: inherit; color: #3b2314; cursor: pointer;
+      display: flex; align-items: center; gap: 12px; padding: 14px 16px;
+      background: linear-gradient(120deg, #fff 0%, #ffe08a 55%, #fff 100%);
+      background-size: 220% 100%; animation: sshine 4s linear infinite;
+      border: 2px solid #3b2314; border-radius: 16px; box-shadow: 4px 4px 0 #3b2314;
+      transition: transform .2s, box-shadow .2s;
+    }
+    .sched-entry:hover { transform: translate(-2px, -2px); box-shadow: 6px 6px 0 #3b2314; }
+    @keyframes sshine { 0% { background-position: 100% 0; } 100% { background-position: -100% 0; } }
+    .clk {
+      width: 52px; height: 52px; flex-shrink: 0; border-radius: 50%;
+      border: 3px solid #3b2314; background: radial-gradient(circle at 35% 30%, #fff, #fff3dc 70%);
+      box-shadow: 3px 3px 0 #3b2314;
+    }
+    .clk svg { width: 100%; height: 100%; display: block; }
+    .clk .hand { transform-box: view-box; transform-origin: 27px 27px; }
+    .sched-entry .arrow { margin-left: auto; font-size: 22px; font-weight: 900; }
+    .sched-chosen { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+    .pill-ok {
+      display: inline-block; border: 2px solid #3b2314; border-radius: 999px;
+      padding: 2px 10px; font-size: 12px; font-weight: 800; background: #cfeab0;
+    }
+
+    .ov-sched {
+      position: fixed; inset: 0; background: rgba(59,35,20,.28);
+      backdrop-filter: blur(4px); -webkit-backdrop-filter: blur(4px);
+      display: flex; align-items: flex-end; justify-content: center; z-index: 60;
+    }
+    .ov-sched[hidden] { display: none; }
+    .sched-sheet {
+      width: 100%; max-width: 640px; max-height: 84vh; overflow-y: auto;
+      background: rgba(255,248,236,.82); border: 2px solid #3b2314; border-radius: 18px 18px 0 0;
+      box-shadow: 4px -4px 0 #3b2314; padding: 14px 14px 18px;
+      backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+      animation: sup .35s cubic-bezier(.2,.8,.2,1);
+    }
+    @keyframes sup { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+    .asap-opt {
+      width: 100%; display: flex; align-items: center; gap: 12px; text-align: left;
+      background: #fff; border: 2px solid #3b2314; border-radius: 14px; box-shadow: 3px 3px 0 #3b2314;
+      padding: 12px 14px; font: inherit; color: #3b2314; cursor: pointer;
+    }
+    .asap-opt.on { background: #cfeab0; }
+    .dot {
+      width: 14px; height: 14px; border-radius: 50%; background: #4c8c4a; flex-shrink: 0;
+      animation: dpulse 1.8s infinite;
+    }
+    @keyframes dpulse { 0% { box-shadow: 0 0 0 0 rgba(76,140,74,.6); } 70% { box-shadow: 0 0 0 12px rgba(76,140,74,0); } 100% { box-shadow: 0 0 0 0 rgba(76,140,74,0); } }
+    .slot-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-top: 8px; }
+    .slot-opt {
+      position: relative; background: #fff; border: 2px solid #3b2314; border-radius: 14px;
+      box-shadow: 2px 2px 0 #3b2314; padding: 10px 12px; font: inherit; color: #3b2314;
+      text-align: left; cursor: pointer; transition: transform .2s, box-shadow .2s;
+    }
+    .slot-opt:hover:not(:disabled) { transform: translate(-2px,-2px); box-shadow: 4px 4px 0 #3b2314; }
+    .slot-opt.on { background: #ffe08a; box-shadow: 4px 4px 0 #3b2314; transform: translate(-2px,-2px); }
+    .slot-opt:disabled { cursor: not-allowed; background: repeating-linear-gradient(45deg,#fff,#fff 8px,#f3ece2 8px,#f3ece2 16px); color: #7a5a44; }
+    .slot-time { font-size: 17px; font-weight: 900; }
+    .slot-meta { font-size: 12px; color: #7a5a44; margin-top: 2px; }
+    .slot-bar { height: 8px; border: 2px solid #3b2314; border-radius: 999px; background: #fff; overflow: hidden; margin-top: 8px; }
+    .slot-bar i { display: block; height: 100%; background: linear-gradient(90deg,#4c8c4a,#f2b33d,#d9482b); transition: width .6s; }
+    .slot-tag { position: absolute; top: 8px; right: 8px; font-size: 10px; font-weight: 900; border: 2px solid #3b2314; border-radius: 999px; padding: 0 7px; background: #fff; }
+    .slot-tag.open { background: #cfeab0; } .slot-tag.few { background: #ffd0a8; } .slot-tag.full { background: #d8cfc4; }
+    .sched-foot { display: flex; justify-content: space-between; align-items: center; gap: 10px; margin-top: 14px; border-top: 2px dashed #f0d7b8; padding-top: 10px; flex-wrap: wrap; }
   </style>
 </head>
 <body>
@@ -82,10 +149,34 @@
     <div class="num" id="rush-num">-</div>
   </div>
 
-  <div class="card">
-    <h2>When would you like to pick it up?</h2>
-    <p class="muted">Get it now, or choose a time. The number in brackets is how many orders that time already has.</p>
-    <select id="pickup" style="width:100%"></select>
+  <!-- schedule: clock entry, opens a transparent popup -->
+  <button class="sched-entry" id="sched-open" type="button">
+    <span class="clk" aria-hidden="true"><svg viewBox="0 0 54 54">
+      <circle cx="27" cy="27" r="23" fill="none" stroke="#3b2314" stroke-width="1" stroke-dasharray="1 4.6" opacity=".55"/>
+      <g stroke="#3b2314" stroke-width="2.4" stroke-linecap="round">
+        <line x1="27" y1="7" x2="27" y2="11"/><line x1="47" y1="27" x2="43" y2="27"/>
+        <line x1="27" y1="47" x2="27" y2="43"/><line x1="7" y1="27" x2="11" y2="27"/>
+      </g>
+      <line id="hHour" class="hand" x1="27" y1="27" x2="27" y2="16" stroke="#3b2314" stroke-width="3.6" stroke-linecap="round"/>
+      <line id="hMin" class="hand" x1="27" y1="27" x2="27" y2="10" stroke="#3b2314" stroke-width="2.4" stroke-linecap="round"/>
+      <line id="hSec" class="hand" x1="27" y1="31" x2="27" y2="8" stroke="#d9482b" stroke-width="1.3" stroke-linecap="round"/>
+      <circle cx="27" cy="27" r="2.8" fill="#d9482b" stroke="#3b2314" stroke-width="1.5"/>
+    </svg></span>
+    <span style="flex:1">
+      <b id="sched-title" style="display:block;font-size:16px">Add your schedule</b>
+      <small id="sched-sub" style="color:#7a5a44;font-size:12px">Choose when you want to pick up your food</small>
+    </span>
+    <span class="arrow">→</span>
+  </button>
+
+  <div class="card" id="sched-card" hidden style="margin-top:12px">
+    <div class="sched-chosen">
+      <div>
+        <div class="muted">Your pickup</div>
+        <b id="sched-label">As soon as possible</b>
+      </div>
+      <button class="ghost small" id="sched-change" type="button">Change</button>
+    </div>
     <p class="pickup-note" id="pickup-note"></p>
   </div>
 
@@ -135,6 +226,33 @@
     <div id="lookup-result"></div>
   </div>
 </main>
+
+<!-- schedule popup (transparent) -->
+<div class="ov-sched" id="ov-sched" hidden>
+  <div class="sched-sheet" role="dialog" aria-modal="true" aria-labelledby="sched-h">
+    <div class="sheet-head">
+      <div>
+        <div style="font-size:11px;font-weight:900;letter-spacing:1px;color:#d9482b">PICKUP SCHEDULE</div>
+        <h2 id="sched-h">When will you pick up?</h2>
+      </div>
+      <button class="ghost small" id="sched-close" type="button">Close</button>
+    </div>
+
+    <button class="asap-opt" id="asap-opt" type="button">
+      <span class="dot"></span>
+      <span><b>As soon as possible</b><div class="sub-line">Your order goes to the counter right away</div></span>
+      <span id="asap-tick" style="margin-left:auto;font-weight:900"></span>
+    </button>
+
+    <div class="sub-line" style="margin:14px 0 2px;font-weight:900;letter-spacing:1px">OR CHOOSE A TIME</div>
+    <div class="slot-grid" id="slot-grid"></div>
+
+    <div class="sched-foot">
+      <span class="sub-line" id="sched-note">Nothing chosen yet</span>
+      <button class="btn" id="sched-confirm" type="button">Confirm schedule</button>
+    </div>
+  </div>
+</div>
 
 <!-- category popup -->
 <div class="sheet-ov" id="sheet-ov" hidden>
@@ -196,6 +314,8 @@ let watching = {};
 let activeOrders = [];
 let openSlot = null;
 let SID = "";
+let pickupChoice = "now";   // "now" or a pickup timestamp (ms)
+let schedDraft = "now";
 
 const $ = function (id) { return document.getElementById(id); };
 
@@ -264,8 +384,8 @@ onSnapshot(doc(db, "settings", "planner"),
       const close = parseHM(s.closeTime);
       if (close !== null) CLOSE_MIN = close;
     }
-    renderPickup();
-    if (openSlot) renderSheet();
+    renderPickupNote();
+    if (!$("ov-sched").hidden) renderSchedSheet();
   },
   function (err) { console.error("Could not read settings, using defaults.", err); }
 );
@@ -367,9 +487,7 @@ function stepsHtml(o) {
 }
 function statusMessage(o) {
   if (o.status === "Cancelled") {
-    return o.cancelledBy === "staff"
-      ? "Staff cancelled this order."
-      : "This order was cancelled.";
+    return o.cancelledBy === "staff" ? "Staff cancelled this order." : "This order was cancelled.";
   }
   if (o.status === "Scheduled") return "Scheduled for " + hm12(o.pickupAt.toMillis()) + ". Staff will prepare it in time.";
   if (o.status === "Ready") return "Ready! Please collect your food.";
@@ -387,7 +505,6 @@ function canCancel(o) {
   return false;
 }
 
-// Box shown under the status row: staff notice, scheduled countdown, cancel timer, or a plain note.
 function cancelBoxHtml(o) {
   if (o.status === "Cancelled") {
     if (o.cancelledBy === "staff") {
@@ -444,6 +561,110 @@ function tickCancelTimers() {
   });
 }
 setInterval(tickCancelTimers, 1000);
+
+// ---------- clock (real Dhaka time) ----------
+const clockDhaka = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Dhaka", hourCycle: "h23", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function tickClock() {
+  const p = {};
+  clockDhaka.formatToParts(new Date()).forEach(function (x) { p[x.type] = x.value; });
+  const h = Number(p.hour), m = Number(p.minute), s = Number(p.second);
+  const rot = function (id, deg) { const el = $(id); if (el) el.style.transform = "rotate(" + deg + "deg)"; };
+  rot("hHour", ((h % 12) + m / 60) * 30);
+  rot("hMin", (m + s / 60) * 6);
+  rot("hSec", s * 6);
+}
+setInterval(tickClock, 1000);
+tickClock();
+
+// ---------- schedule popup ----------
+function pickupOptions() {
+  const out = [];
+  const nowMs = Date.now();
+  let t = Math.ceil((nowMs + LEAD_MIN * 60000) / STEP_MS) * STEP_MS;
+  const last = nowMs + AHEAD_MIN * 60000;
+  while (t <= last) {
+    const m = dhakaMinutes(t);
+    if (m >= OPEN_MIN && m < CLOSE_MIN) out.push(t);
+    t += STEP_MS;
+  }
+  return out;
+}
+function windowStart(ms) { return Math.floor(ms / WINDOW_MS) * WINDOW_MS; }
+function windowCount(ms) {
+  const w = windowStart(ms);
+  return activeOrders.filter(function (o) {
+    return o.pickupAt && windowStart(o.pickupAt.toMillis()) === w;
+  }).length;
+}
+function labelOf(v) { return v === "now" ? "As soon as possible" : hm12(v); }
+
+function renderPickupNote() {
+  const note = pickupChoice === "now"
+    ? (pickupOptions().length ? "Your order goes to the counter right away." : "Pre-order times are not open right now. Canteen hours: " + hm12(OPEN_MIN * 60000) + " to " + hm12(CLOSE_MIN * 60000) + ".")
+    : "Your order goes to the counter " + LEAD_MIN + " minutes before " + hm12(pickupChoice) + ".";
+  $("pickup-note").textContent = note;
+  $("sched-label").textContent = labelOf(pickupChoice);
+  $("sched-title").textContent = pickupChoice === "now" ? "Add your schedule" : "Pickup at " + hm12(pickupChoice);
+  $("sched-sub").textContent = pickupChoice === "now" ? "Choose when you want to pick up your food" : "Tap to change your schedule";
+  $("sched-card").hidden = pickupChoice === "now";
+}
+
+function openSchedule() {
+  schedDraft = pickupChoice;
+  renderSchedSheet();
+  $("ov-sched").hidden = false;
+}
+function closeSchedule() { $("ov-sched").hidden = true; }
+
+function renderSchedSheet() {
+  $("asap-opt").classList.toggle("on", schedDraft === "now");
+  $("asap-tick").textContent = schedDraft === "now" ? "✓" : "";
+  const opts = pickupOptions();
+  $("slot-grid").innerHTML = opts.length ? opts.map(function (ms) {
+    const n = windowCount(ms);
+    const full = n >= WINDOW_CAP;
+    const pct = Math.min(100, Math.round(n / WINDOW_CAP * 100));
+    const tag = full ? ["full", "Full"] : n >= WINDOW_CAP * 0.7 ? ["few", "Few left"] : ["open", "Open"];
+    return '<button class="slot-opt ' + (schedDraft === ms ? "on" : "") + '" type="button" ' + (full ? "disabled" : "") + ' data-slot="' + ms + '">' +
+      '<span class="slot-tag ' + tag[0] + '">' + tag[1] + '</span>' +
+      '<div class="slot-time">' + hm12(ms) + '</div>' +
+      '<div class="slot-meta">' + n + ' / ' + WINDOW_CAP + ' orders</div>' +
+      '<div class="slot-bar"><i style="width:' + pct + '%"></i></div>' +
+    '</button>';
+  }).join("") : '<p class="sub-line">No pickup times are open right now.</p>';
+
+  $("sched-note").textContent = schedDraft === "now"
+    ? "Goes to the counter right away."
+    : "Goes to the counter " + LEAD_MIN + " min before " + hm12(schedDraft) + ".";
+}
+
+$("sched-open").addEventListener("click", openSchedule);
+$("sched-change").addEventListener("click", openSchedule);
+$("sched-close").addEventListener("click", closeSchedule);
+$("asap-opt").addEventListener("click", function () { schedDraft = "now"; renderSchedSheet(); });
+$("slot-grid").addEventListener("click", function (e) {
+  const b = e.target.closest("button[data-slot]");
+  if (!b || b.disabled) return;
+  schedDraft = Number(b.dataset.slot);
+  renderSchedSheet();
+});
+$("sched-confirm").addEventListener("click", function () {
+  pickupChoice = schedDraft;
+  renderPickupNote();
+  renderPickupFullOrCurrent();
+  closeSchedule();
+  toast("Pickup set: " + labelOf(pickupChoice));
+});
+$("ov-sched").addEventListener("click", function (e) { if (e.target === $("ov-sched")) closeSchedule(); });
+document.addEventListener("keydown", function (e) { if (e.key === "Escape") closeSchedule(); });
+
+function renderPickupFullOrCurrent() {
+  if (pickupChoice !== "now" && windowCount(pickupChoice) >= WINDOW_CAP) {
+    toast("That time just became full. Please choose another.");
+    pickupChoice = "now";
+    renderPickupNote();
+  }
+}
 
 // ---------- Menu ----------
 function startMenu() {
@@ -564,49 +785,6 @@ function drawTotals(count, sub, promoAmt, total) {
   countTo($("t-total"), total, " Tk");
 }
 
-// ---------- Pickup time ----------
-function windowStart(ms) { return Math.floor(ms / WINDOW_MS) * WINDOW_MS; }
-function windowCount(ms) {
-  const w = windowStart(ms);
-  return activeOrders.filter(function (o) {
-    return o.pickupAt && windowStart(o.pickupAt.toMillis()) === w;
-  }).length;
-}
-function pickupOptions() {
-  const out = [];
-  const nowMs = Date.now();
-  let t = Math.ceil((nowMs + LEAD_MIN * 60000) / STEP_MS) * STEP_MS;
-  const last = nowMs + AHEAD_MIN * 60000;
-  while (t <= last) {
-    const m = dhakaMinutes(t);
-    if (m >= OPEN_MIN && m < CLOSE_MIN) out.push(t);
-    t += STEP_MS;
-  }
-  return out;
-}
-function renderPickup() {
-  const sel = $("pickup"), keep = sel.value;
-  const options = pickupOptions();
-  let html = '<option value="now">As soon as possible</option>';
-  options.forEach(function (ms) {
-    const n = windowCount(ms);
-    const full = n >= WINDOW_CAP;
-    html += '<option value="' + ms + '"' + (full ? " disabled" : "") + '>' +
-      hm12(ms) + "  (" + n + "/" + WINDOW_CAP + (full ? ", full" : "") + ")</option>";
-  });
-  sel.innerHTML = html;
-  if (keep && Array.from(sel.options).some(function (o) { return o.value === keep && !o.disabled; })) sel.value = keep;
-
-  if (sel.value === "now") {
-    $("pickup-note").textContent = options.length
-      ? "Your order goes to the counter right away."
-      : "Pre-order times are not open right now. Canteen hours: " + hm12(OPEN_MIN * 60000) + " to " + hm12(CLOSE_MIN * 60000) + ".";
-  } else {
-    $("pickup-note").textContent = "Your order goes to the counter " + LEAD_MIN + " minutes before " + hm12(Number(sel.value)) + ".";
-  }
-}
-$("pickup").addEventListener("change", renderPickup);
-
 // ---------- Promo code ----------
 function drawCoupon() {
   const slot = $("coupon-slot");
@@ -723,10 +901,8 @@ function watch(id) {
         toast("Token " + o.token + " collected. Thank you!");
         removeId(id);
       } else if (o.status === "Cancelled" && o.cancelledBy !== "staff") {
-        // Student's own cancel: nothing more to show
         removeId(id);
       } else {
-        // Active orders, and orders cancelled by staff (kept until the student dismisses them)
         live[id] = o;
         renderMyOrders();
       }
@@ -773,11 +949,11 @@ $("order-btn").addEventListener("click", async function () {
     return;
   }
 
-  const sel = $("pickup").value;
-  const pickupMs = sel === "now" ? null : Number(sel);
+  const pickupMs = pickupChoice === "now" ? null : Number(pickupChoice);
   if (pickupMs && windowCount(pickupMs) >= WINDOW_CAP) {
     toast("That time is full. Please pick another time.");
-    renderPickup();
+    pickupChoice = "now";
+    renderPickupNote();
     return;
   }
 
@@ -889,7 +1065,6 @@ $("order-btn").addEventListener("click", async function () {
     drawCoupon();
     renderCats();
     updateCart();
-    renderPickup();
     watch(orderRef.id);
     toast(coinsUsed ? "Order placed! Green Points saved " + (coinsUsed * rules.coinTk) + " Tk." : "Order placed!");
   } catch (err) {
@@ -934,14 +1109,15 @@ function startPage() {
   onSnapshot(query(collection(db, "orders"), where("status", "in", ["Scheduled", "Received", "Preparing"])),
     function (snap) {
       activeOrders = snap.docs.map(function (d) { return Object.assign({ id: d.id }, d.data()); });
-      renderPickup();
+      renderPickupNote();
+      if (!$("ov-sched").hidden) renderSchedSheet();
     },
     function (err) { console.error(err); }
   );
-  setInterval(renderPickup, 30000);
+  setInterval(function () { renderPickupNote(); }, 30000);
   loadIds().forEach(watch);
   renderCats();
-  renderPickup();
+  renderPickupNote();
   updateCart();
 }
 </script>
