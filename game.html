@@ -242,6 +242,22 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
 .t-hint{font-size:12px;font-weight:700;letter-spacing:0;color:var(--ink-soft);white-space:nowrap}
 .t-hint i{display:inline-block;font-style:normal;color:var(--accent);animation:nudge 1s ease-in-out infinite}
 @keyframes nudge{0%,100%{transform:translateX(0)}50%{transform:translateX(-5px)}}
+
+/* ===== new: order ticket, power-up pills, buttons, end stats ===== */
+.gbtns{display:flex;gap:6px}
+.order{display:flex;align-items:center;gap:10px;background:var(--card);border:2px solid var(--ink);border-radius:12px;box-shadow:3px 3px 0 var(--ink);margin:0 0 12px;overflow:hidden}
+.order .stub{align-self:stretch;display:flex;align-items:center;background:var(--turmeric);border-right:2px dashed var(--ink);padding:6px 10px;font-weight:900;font-size:12px;text-transform:uppercase;letter-spacing:.5px}
+.order .txt{flex:1;font-weight:800;font-size:14px;padding:6px 0}
+.order .dots{display:flex;gap:5px;padding-right:12px}
+.order .dots i{width:13px;height:13px;border:2px solid var(--ink);border-radius:50%;background:var(--bg-soft);transition:background .2s,transform .2s}
+.order .dots i.on{background:var(--leaf);transform:scale(1.15)}
+.order.done{animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+.pw{position:absolute;left:8px;top:8px;z-index:3;display:flex;flex-direction:column;align-items:flex-start;gap:5px;pointer-events:none}
+.pw span{background:var(--ink);color:var(--turmeric);border:2px solid var(--turmeric);border-radius:999px;padding:2px 10px;font-weight:800;font-size:12px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:10px 0}
+.stats div{background:var(--bg-soft);border:2px solid var(--ink);border-radius:10px;padding:5px 2px}
+.stats b{display:block;font-size:19px}
+.stats small{font-size:10px;color:var(--ink-soft);font-weight:700;text-transform:uppercase}
 </style>
 </head>
 <body>
@@ -258,7 +274,7 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
 <div class="wrap">
   <div class="gtop">
     <div><h1 class="title"><span class="t-break">Break</span><a class="t-dish" href="student.html" title="Go to the order menu">Dish</a><span class="t-hint"><i>&larr;</i> (order food)</span></h1><p class="sub">Catch the canteen food. Fast hands win.</p></div>
-    <button class="iconbtn ghost" id="btn-pause" aria-label="Pause">II</button>
+    <div class="gbtns"><button class="iconbtn ghost" id="btn-mute" aria-label="Sound on">🔊</button><button class="iconbtn ghost" id="btn-pause" aria-label="Pause">II</button></div>
   </div>
 
   <div class="hud">
@@ -268,10 +284,13 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
     <div class="chip c-best"><small>Best</small><b id="best">0</b></div>
   </div>
 
+  <div class="order" id="order"></div>
+
   <div class="stage">
     <canvas id="game" width="360" height="560" aria-label="Break Dish game"></canvas>
     <div class="combo" id="combo"></div>
     <div class="banner" id="banner"></div>
+    <div class="pw" id="pw"></div>
 
     <div class="overlay" id="ov-menu">
       <div class="pop-in">
@@ -279,7 +298,7 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
         <h2 class="ov-title">Break Dish</h2>
         <p>Catch the canteen food before it hits the counter. Fast hands win.</p>
         <div class="legend">
-          <div class="tile"><em>🍔</em><span>1 pt</span></div><div class="tile"><em>💾</em><span>2 pt</span></div><div class="tile gold"><em>🍪</em><span>5 pt</span></div><div class="tile bad"><em>🐛</em><span>Avoid!</span></div>
+          <div class="tile"><em>🍔</em><span>1 pt</span></div><div class="tile"><em>💾</em><span>2 pt</span></div><div class="tile gold"><em>🍪</em><span>5 pt</span></div><div class="tile bad"><em>🐛</em><span>Avoid!</span></div><div class="tile"><em>☕</em><span>Slow</span></div><div class="tile"><em>🧲</em><span>Magnet</span></div><div class="tile"><em>🛡️</em><span>Shield</span></div>
         </div>
         <button class="big" id="btn-start">▶ Start</button>
         <p class="hint">Move: mouse, finger, or ← → / A D. Pause: P or Esc.</p>
@@ -299,6 +318,7 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
         <h2 class="ov-title">Canteen closed!</h2>
         <div class="rank" id="rank"></div>
         <p>Score: <b id="final">0</b></p>
+        <div class="stats" id="stats"></div>
         <p class="best-line" id="best-msg"></p>
         <button class="big" id="btn-again">Play again</button>
       </div>
@@ -335,6 +355,11 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
   var spawnT = 0, t = 0, last = 0, shake = 0, flash = 0;
   var keys = { l: false, r: false };
   var nightOn = false;
+  var pu = { slow: 0, magnet: 0, shield: 0 };            // active power-ups
+  var stats = { caught: 0, best: 0, orders: 0, golden: 0 };
+  var order = null, orderNo = 0, pwTick = -1;
+  var MUTE_KEY = "breakbite_break_dish_mute", muted = false;
+  try { muted = localStorage.getItem(MUTE_KEY) === "1"; } catch (e) {}
   function banner(txt) { var b = $("banner"); b.textContent = txt; b.classList.remove("go"); void b.offsetWidth; b.classList.add("go"); }
   function setNight(on, quiet) {
     if (on === nightOn) return;
@@ -374,6 +399,7 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
     if (r < 0.07) { it.kind = "golden"; it.pts = 5; }
     else if (r < 0.19) { it.kind = "data"; it.pts = 2; }
     else if (r < 0.19 + bugP) { it.kind = "bug"; it.pts = 0; }
+    if (it.kind === "food" && Math.random() < 0.06) { it.kind = "power"; it.pw = ["slow", "magnet", "shield"][Math.floor(Math.random() * 3)]; }
     items.push(it);
   }
 
@@ -394,9 +420,97 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
     el.classList.remove("pop"); void el.offsetWidth; el.classList.add("pop");
   }
 
+  // ---------- sound (tiny synth, no files) ----------
+  var AC = null;
+  function tone(f, d, type, v, delay) {
+    if (muted) return;
+    try {
+      AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+      var o = AC.createOscillator(), g = AC.createGain(), t0 = AC.currentTime + (delay || 0);
+      o.type = type || "sine"; o.frequency.value = f;
+      g.gain.setValueAtTime(v || 0.08, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + d);
+      o.connect(g); g.connect(AC.destination); o.start(t0); o.stop(t0 + d);
+    } catch (e) {}
+  }
+  function sfx(k) {
+    if (k === "catch") tone(660, 0.08, "triangle");
+    else if (k === "gold") { tone(784, 0.1, "triangle"); tone(1175, 0.16, "triangle", 0.08, 0.09); }
+    else if (k === "bug") tone(110, 0.25, "sawtooth", 0.09);
+    else if (k === "pu") { tone(523, 0.08, "square", 0.05); tone(784, 0.12, "square", 0.05, 0.08); }
+    else if (k === "order") { tone(523, 0.08, "triangle"); tone(659, 0.08, "triangle", 0.08, 0.08); tone(988, 0.18, "triangle", 0.08, 0.16); }
+    else if (k === "over") { tone(330, 0.18, "sawtooth", 0.07); tone(220, 0.3, "sawtooth", 0.07, 0.18); }
+  }
+  var mb = $("btn-mute");
+  function paintMute() { mb.textContent = muted ? "🔇" : "🔊"; mb.setAttribute("aria-label", muted ? "Sound off" : "Sound on"); }
+  paintMute();
+  mb.addEventListener("click", function () {
+    muted = !muted;
+    try { localStorage.setItem(MUTE_KEY, muted ? "1" : "0"); } catch (e) {}
+    paintMute(); sfx("pu");
+  });
+
+  // ---------- canteen orders: catch the asked food for a bonus ----------
+  var FOOD_EMOJI = { burger: "🍔", pizza: "🍕", tea: "🫖", samosa: "🥟", fries: "🍟", drum: "🍗" };
+  function newOrder(done) {
+    order = { food: FOOD_KINDS[Math.floor(Math.random() * FOOD_KINDS.length)], n: 2 + Math.floor(Math.random() * 3), got: 0, no: ++orderNo };
+    renderOrder(done);
+  }
+  function renderOrder(done) {
+    var o = $("order");
+    if (!order) { o.innerHTML = '<div class="stub">Order</div><div class="txt">Press Start to get your first order</div>'; return; }
+    var d = "";
+    for (var i = 0; i < order.n; i++) d += '<i class="' + (i < order.got ? "on" : "") + '"></i>';
+    o.innerHTML = '<div class="stub">Order #' + order.no + '</div><div class="txt">Catch ' + order.n + " " + FOOD_EMOJI[order.food] + ' · +10</div><div class="dots">' + d + "</div>";
+    if (done) { o.classList.remove("done"); void o.offsetWidth; o.classList.add("done"); }
+  }
+
+  // ---------- power-ups ----------
+  var PW = { slow: ["#cfeab0", "☕", "Chai Break"], magnet: ["#ffd0a8", "🧲", "Magnet"], shield: ["#ffe08a", "🛡️", "Shield"] };
+  function grabPower(it) {
+    if (it.pw === "shield") pu.shield = 1; else pu[it.pw] = it.pw === "slow" ? 6 : 7;
+    burst(it.x, bowl.y, "#4c8c4a", 18); ring(it.x, bowl.y, "#4c8c4a");
+    addPop(it.x, bowl.y - 40, PW[it.pw][2] + "!", "#4c8c4a", true);
+    sfx("pu"); renderPw();
+  }
+  function renderPw() {
+    var h = "";
+    if (pu.slow > 0) h += "<span>☕ Slow " + Math.ceil(pu.slow) + "s</span>";
+    if (pu.magnet > 0) h += "<span>🧲 Magnet " + Math.ceil(pu.magnet) + "s</span>";
+    if (pu.shield > 0) h += "<span>🛡️ Shield</span>";
+    $("pw").innerHTML = h;
+  }
+  function drawPower(it, y) {
+    var P = PW[it.pw], r = 17 + Math.sin(t * 6 + it.ph) * 1.5;
+    ctx.save(); ctx.translate(it.x, y);
+    ctx.lineWidth = 2.6; ctx.strokeStyle = INK;
+    ctx.fillStyle = INK; ctx.beginPath(); ctx.arc(2.2, 2.8, r, 0, 7); ctx.fill();
+    ctx.fillStyle = P[0]; ctx.beginPath(); ctx.arc(0, 0, r, 0, 7); ctx.fill(); ctx.stroke();
+    ctx.setLineDash([4, 4]); ctx.lineDashOffset = -t * 20; ctx.beginPath(); ctx.arc(0, 0, r + 6, 0, 7); ctx.stroke();
+    ctx.font = "18px 'Segoe UI Emoji','Apple Color Emoji',sans-serif"; ctx.textAlign = "center"; ctx.textBaseline = "middle";
+    ctx.fillText(P[1], 0, 1);
+    ctx.restore();
+  }
+  function drawFx() {
+    if (pu.magnet > 0) {
+      ctx.save(); ctx.strokeStyle = "rgba(217,72,43,.55)"; ctx.lineWidth = 2; ctx.setLineDash([5, 6]); ctx.lineDashOffset = -t * 30;
+      ctx.beginPath(); ctx.arc(bowl.x, bowl.y + 4, 56 + Math.sin(t * 8) * 3, Math.PI, 0); ctx.stroke(); ctx.restore();
+    }
+    if (pu.shield > 0) {
+      ctx.save(); ctx.strokeStyle = "#f2b33d"; ctx.lineWidth = 4; ctx.globalAlpha = 0.75 + Math.sin(t * 8) * 0.2;
+      ctx.beginPath(); ctx.arc(bowl.x, bowl.y - 6, bowl.w / 2 + 10, Math.PI, 0); ctx.stroke(); ctx.restore();
+    }
+    if (pu.slow > 0) { ctx.fillStyle = "rgba(76,140,74,.07)"; ctx.fillRect(0, 0, W, H); }
+  }
+
   // ---------- game logic ----------
   function catchItem(it) {
+    if (it.kind === "power") { grabPower(it); return; }
+    if (it.kind === "bug" && pu.shield > 0) {
+      pu.shield = 0; burst(it.x, bowl.y, "#f2b33d", 14); ring(it.x, bowl.y, "#f2b33d");
+      addPop(it.x, bowl.y - 36, "Blocked!", "#4c8c4a", false); sfx("pu"); renderPw(); return;
+    }
     if (it.kind === "bug") {
+      sfx("bug");
       lives--; streak = 0; shake = 12; flash = 1; bowl.shake = 1;
       burst(it.x, bowl.y, "#b02a1a", 16);
       addPop(it.x, bowl.y - 36, "-1 life", "#b02a1a", false);
@@ -406,6 +520,14 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
       streak++;
       var gain = it.pts * mult();
       score += gain;
+      stats.caught++; if (streak > stats.best) stats.best = streak;
+      if (it.kind === "golden") stats.golden++;
+      sfx(it.kind === "golden" ? "gold" : "catch");
+      if (order && it.kind === "food" && it.food === order.food) {
+        order.got++;
+        if (order.got >= order.n) { score += 10; stats.orders++; addPop(W / 2, H * 0.32, "Order done! +10", "#4c8c4a", true); sfx("order"); newOrder(true); }
+        else renderOrder();
+      }
       bowl.squash = 1;
       if (it.kind === "golden") {
         burst(it.x, bowl.y, "#f2b33d", 28);
@@ -435,12 +557,17 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
     bowl.tx = clamp(bowl.tx, bowl.w / 2, W - bowl.w / 2);
     bowl.x += (bowl.tx - bowl.x) * Math.min(1, 0.45 * f);
 
+    var sec = f / 60;
+    ["slow", "magnet"].forEach(function (k) { if (pu[k] > 0) { pu[k] -= sec; if (pu[k] <= 0) { pu[k] = 0; renderPw(); } } });
+    var tk = Math.floor(t * 2);
+    if (tk !== pwTick && (pu.slow > 0 || pu.magnet > 0)) { pwTick = tk; renderPw(); }
     spawnT += f * 1000 / 60;
     if (spawnT >= spawnEvery()) { spawnT = 0; spawn(); }
 
     for (var i = items.length - 1; i >= 0; i--) {
       var it = items[i];
-      it.y += it.vy * f;
+      it.y += it.vy * f * (pu.slow > 0 ? 0.5 : 1);
+      if (pu.magnet > 0 && it.kind !== "bug" && it.y > H * 0.25 && Math.abs(it.x - bowl.x) < 150) it.x += (bowl.x - it.x) * 0.07 * f;
       it.rot += it.spin * f;
       if (it.y >= bowl.y - 16 && it.y <= bowl.y + 24 && Math.abs(it.x - bowl.x) < bowl.w / 2 + 8) {
         items.splice(i, 1);
@@ -656,6 +783,7 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
       sparkle(it.x + Math.cos(sp + 3.2) * 20, y + Math.sin(sp + 3.2) * 20, 3, 0.8);
       return;
     }
+    if (it.kind === "power") { drawPower(it, y); return; }
     var kind = it.kind === "data" ? "disk" : it.kind === "bug" ? "bug" : it.food;
     drawIcon(kind, it.x, y, 1.1, Math.sin(t * 2.5 + it.ph) * 0.2);
   }
@@ -735,6 +863,7 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
     drawCounter();
     items.forEach(drawItem);
     drawBowl();
+    drawFx();
     drawParts();
     drawPops();
     ctx.restore();
@@ -776,6 +905,8 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
   function startGame() {
     setNight(false, true);
     score = 0; lives = 3; level = 1; streak = 0;
+    pu = { slow: 0, magnet: 0, shield: 0 }; stats = { caught: 0, best: 0, orders: 0, golden: 0 };
+    orderNo = 0; newOrder(); renderPw();
     items = []; parts = []; pops = [];
     spawnT = 0; shake = 0; flash = 0;
     bowl.tx = W / 2; bowl.x = W / 2;
@@ -800,6 +931,9 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
     $("final").textContent = score;
     $("best-msg").innerHTML = newBest ? '<span class="newbest">New best!</span>' : "Best: " + best + (score < best ? " · " + (best - score + 1) + " to beat it" : "");
     $("rank").textContent = rankOf(score);
+    $("stats").innerHTML = [["Caught", stats.caught], ["Best streak", stats.best], ["Orders", stats.orders], ["Golden", stats.golden]]
+      .map(function (x) { return "<div><b>" + x[1] + "</b><small>" + x[0] + "</small></div>"; }).join("");
+    sfx("over");
     updateHud();
     showOv("ov-over");
   }
@@ -857,6 +991,8 @@ header.top{background:var(--card);border-bottom:3px solid var(--ink);padding:12p
   }
 
   updateHud();
+  renderOrder();
+  renderPw();
   requestAnimationFrame(frame);
 })();
 </script>
