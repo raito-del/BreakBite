@@ -83,15 +83,15 @@
 <script type="module">
 import { db } from "./firebase.js";
 import {
-  collection, doc, getDoc, getDocs, query, orderBy
+  collection, doc, getDoc, getDocs, query, orderBy, onSnapshot
 } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
-// Defaults are used until settings/planner is read. Staff can change them there.
+// Defaults are used until settings/planner is read. Staff change them on the staff page.
 const DEFAULTS = {
   minBreak: 10, maxBreak: 45, step: 5, defaultEat: 5,
+  openTime: "08:30",     // canteen opens (Dhaka)
   morningEnd: "11:00",   // breakfast items until this time (Dhaka)
   lunchEnd: "16:00",     // lunch items until this time (Dhaka)
-  openTime: "08:30",     // canteen opens (Dhaka)
   closeTime: "16:00"     // canteen closes (Dhaka)
 };
 const SLOT_NAMES = { morning: "Morning", lunch: "Lunch", fast: "Fast food", closed: "Canteen closed" };
@@ -131,23 +131,20 @@ function fmt12(mins) {
   const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
   return h12 + ":" + (m < 10 ? "0" : "") + m + (h24 < 12 ? " AM" : " PM");
 }
-function nowText(ms) {
-  return fmt12(dhakaMinutes(ms));
-}
 
-// Canteen times from settings
+// Canteen times from settings (always 24-hour in Firestore)
 function times() {
   return {
-    open: parseHM(settings.openTime, 510),       // 08:30
-    morningEnd: parseHM(settings.morningEnd, 660),
-    lunchEnd: parseHM(settings.lunchEnd, 960),
-    close: parseHM(settings.closeTime, 960)      // 16:00
+    open: parseHM(settings.openTime, parseHM(DEFAULTS.openTime)),
+    morningEnd: parseHM(settings.morningEnd, parseHM(DEFAULTS.morningEnd)),
+    lunchEnd: parseHM(settings.lunchEnd, parseHM(DEFAULTS.lunchEnd)),
+    close: parseHM(settings.closeTime, parseHM(DEFAULTS.closeTime))
   };
 }
 
 // Which group is open now.
-// Before opening: closed. Before morning ends: morning. Before lunch ends (and before close): lunch.
-// After that: fast food only.
+// Before opening: closed. Before morning ends: morning.
+// Before lunch ends (and before close): lunch. After that: fast food only.
 function currentSlot() {
   const t = times();
   const m = dhakaMinutes(Date.now());
@@ -169,7 +166,7 @@ function slotNote(slot) {
 function tick() {
   const ms = Date.now();
   const slot = currentSlot();
-  $("now-time").textContent = nowText(ms);
+  $("now-time").textContent = fmt12(dhakaMinutes(ms));
   $("slot-pill").textContent = SLOT_NAMES[slot];
   $("slot-pill").classList.toggle("closed", slot === "closed");
   $("slot-note").textContent = slotNote(slot);
@@ -195,14 +192,28 @@ function finalPrice(f) {
   return Math.round(f.price * (100 - (f.discount || 0)) / 100);
 }
 
-async function load() {
-  try {
-    const sSnap = await getDoc(doc(db, "settings", "planner"));
-    if (sSnap.exists()) settings = Object.assign({}, DEFAULTS, sSnap.data());
-  } catch (err) {
-    console.error(err); // fall back to defaults
-  }
+// Settings are live: when staff change them, this page follows without a refresh.
+function watchSettings() {
+  onSnapshot(doc(db, "settings", "planner"),
+    function (snap) {
+      if (snap.exists()) settings = Object.assign({}, DEFAULTS, snap.data());
+      applySettingsToInputs();
+      tick();
+      if (lastInput) runPlan(true);
+    },
+    function (err) { console.error(err); }
+  );
+}
 
+function applySettingsToInputs() {
+  const t = $("time");
+  t.min = settings.minBreak;
+  t.max = settings.maxBreak;
+  t.step = settings.step;
+  t.placeholder = "e.g. " + Math.min(settings.maxBreak, Math.max(settings.minBreak, 15));
+}
+
+async function loadMenu() {
   try {
     const snap = await getDocs(query(collection(db, "menu"), orderBy("order")));
     foods = snap.docs
@@ -224,18 +235,9 @@ async function load() {
     $("plan-btn").textContent = "Show options";
     return;
   }
-
-  const t = $("time");
-  t.min = settings.minBreak;
-  t.max = settings.maxBreak;
-  t.step = settings.step;
-  t.placeholder = "e.g. " + Math.min(settings.maxBreak, Math.max(settings.minBreak, 15));
-
   renderFastList();
   $("plan-btn").disabled = false;
   $("plan-btn").textContent = "Show options";
-  tick();
-  setInterval(tick, 1000);
 }
 
 function renderFastList() {
@@ -311,17 +313,17 @@ function showError(msg) {
 }
 
 function renderOptions(slot, options, minutes, money) {
-  const area = $("result-area");
   const cards = $("result-cards");
   $("result-title").textContent = slot === "closed" ? "Canteen closed" : "Suggested for " + SLOT_NAMES[slot];
 
   if (slot === "closed") {
     cards.innerHTML = '<div class="card"><div class="empty">' + esc(slotNote("closed")) + '</div></div>';
+  } else if (slot === "fast") {
+    cards.innerHTML = '<div class="card"><div class="empty">Only fast food is open now, and its price follows the market, so it cannot be planned by money. See the list below.</div></div>';
   } else if (!options.length) {
-    const msg = slot === "fast"
-      ? "Only fast food is open now, and its price follows the market, so it cannot be planned by money. See the list below."
-      : "Nothing from " + SLOT_NAMES[slot] + " fits " + minutes + " min and Tk " + money + ". Try more time or money.";
-    cards.innerHTML = '<div class="card"><div class="empty">' + esc(msg) + '</div></div>';
+    cards.innerHTML = '<div class="card"><div class="empty">' +
+      esc("Nothing from " + SLOT_NAMES[slot] + " fits " + minutes + " min and Tk " + money + ". Try more time or money.") +
+      '</div></div>';
   } else {
     cards.innerHTML = options.map(function (o, k) {
       const rows = o.items.map(function (f) {
@@ -342,7 +344,7 @@ function renderOptions(slot, options, minutes, money) {
       cards.innerHTML += '<p class="muted">Only ' + options.length + ' different combo(s) fit this time and money.</p>';
     }
   }
-  area.hidden = false;
+  $("result-area").hidden = false;
 }
 
 function runPlan(auto) {
@@ -375,7 +377,12 @@ $("plan-btn").addEventListener("click", function () {
   runPlan(false);
 });
 
-load();
+// start
+applySettingsToInputs();
+watchSettings();
+loadMenu();
+setInterval(tick, 1000);
+tick();
 </script>
 
 </body>

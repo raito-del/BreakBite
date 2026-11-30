@@ -46,6 +46,13 @@
     .sub-line { font-size: 12px; color: #7a5a44; }
     .pickup-note { font-size: 12px; color: #7a5a44; margin-top: 6px; }
     .step.wait { opacity: .6; }
+    .staff-cancel {
+      margin-top: 10px; padding: 10px 12px; border: 2px solid #b02a1a; border-radius: 12px;
+      background: #f7d4cc; color: #b02a1a; font-weight: 700; font-size: 14px;
+    }
+    .staff-cancel small { display: block; font-weight: 400; color: #3b2314; margin-top: 4px; }
+    .staff-cancel button { margin-top: 8px; }
+    .sched-timer { font-weight: 900; color: #d9482b; font-variant-numeric: tabular-nums; }
   </style>
 </head>
 <body>
@@ -236,6 +243,10 @@ function parseHM(s) {
   if (h > 23 || mi > 59) return null;
   return h * 60 + mi;
 }
+function mmss(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+}
 
 // ---------- settings from Firestore (settings/planner) ----------
 onSnapshot(doc(db, "settings", "planner"),
@@ -344,6 +355,8 @@ function removeId(id) {
 })();
 
 // ---------- status helpers ----------
+function releaseMs(o) { return o.pickupAt.toMillis() - LEAD_MIN * 60000; }
+
 function stepsHtml(o) {
   const list = o.pickupAt ? STEPS_SCHEDULED : STEPS_NOW;
   const idx = o.status === "Done" ? list.length : list.indexOf(o.status);
@@ -353,11 +366,15 @@ function stepsHtml(o) {
   }).join("") + '</div>';
 }
 function statusMessage(o) {
+  if (o.status === "Cancelled") {
+    return o.cancelledBy === "staff"
+      ? "Staff cancelled this order."
+      : "This order was cancelled.";
+  }
   if (o.status === "Scheduled") return "Scheduled for " + hm12(o.pickupAt.toMillis()) + ". Staff will prepare it in time.";
   if (o.status === "Ready") return "Ready! Please collect your food.";
   if (o.status === "Preparing") return "Your food is being prepared.";
   if (o.status === "Done") return "Thank you! Order collected.";
-  if (o.status === "Cancelled") return "This order was cancelled.";
   return "Waiting. Your food is in the queue.";
 }
 function itemsText(o) {
@@ -365,17 +382,32 @@ function itemsText(o) {
 }
 function canCancel(o) {
   if (!o.cancelable) return false;
-  if (o.status === "Scheduled") return true;
+  if (o.status === "Scheduled") return Date.now() < releaseMs(o);
   if (o.status === "Received" && o.cancelUntil) return o.cancelUntil.toMillis() > Date.now();
   return false;
 }
+
+// Box shown under the status row: staff notice, scheduled countdown, cancel timer, or a plain note.
 function cancelBoxHtml(o) {
-  if (o.status === "Cancelled" || o.status === "Done") return "";
+  if (o.status === "Cancelled") {
+    if (o.cancelledBy === "staff") {
+      return '<div class="staff-cancel">' +
+        'Staff cancelled this order. Please check with the counter.' +
+        '<small>Any Green Points used on this order have been returned to your balance.</small>' +
+        '<button class="ghost small" data-dismiss="' + o.id + '">Dismiss</button>' +
+      '</div>';
+    }
+    return "";
+  }
+  if (o.status === "Done") return "";
   if (!o.cancelable) return '<p class="cancel-note">This order contains fresh food, so it cannot be cancelled.</p>';
   if (o.status === "Preparing" || o.status === "Ready") return '<p class="cancel-note">Staff has started your food. Cancel is closed.</p>';
   if (o.status === "Scheduled") {
-    return '<div class="cancel-box"><div class="muted">You can cancel until ' + hm12(o.pickupAt.toMillis() - LEAD_MIN * 60000) + '</div>' +
-      '<button class="cancel-btn small" data-cancel-id="' + o.id + '">Cancel order</button></div>';
+    return '<div class="cancel-box">' +
+      '<div class="muted">Staff gets your order in <span class="sched-timer" data-release-at="' + releaseMs(o) + '">--:--</span></div>' +
+      '<div class="muted small">You can cancel until ' + hm12(releaseMs(o)) + '</div>' +
+      (canCancel(o) ? '<button class="cancel-btn small" data-cancel-id="' + o.id + '">Cancel order</button>' : '') +
+    '</div>';
   }
   if (o.status === "Received" && o.cancelUntil) {
     return '<div class="cancel-box">' +
@@ -388,6 +420,7 @@ function cancelBoxHtml(o) {
   }
   return '<p class="cancel-note">Cancel window closed.</p>';
 }
+
 function tickCancelTimers() {
   const now = Date.now();
   document.querySelectorAll("[data-cancel-until]").forEach(function (el) {
@@ -405,6 +438,9 @@ function tickCancelTimers() {
       const note = box.querySelector(".cancel-note");
       if (note) note.textContent = "Cancel window closed. Staff has started your food.";
     }
+  });
+  document.querySelectorAll("[data-release-at]").forEach(function (el) {
+    el.textContent = mmss(Number(el.dataset.releaseAt) - now);
   });
 }
 setInterval(tickCancelTimers, 1000);
@@ -661,6 +697,7 @@ function renderMyOrders() {
   $("orders-card").hidden = ids.length === 0;
   $("my-orders").innerHTML = ids.map(function (id) {
     const o = live[id];
+    const showSteps = o.status !== "Cancelled";
     return '<div class="card">' +
       '<div class="ticket-big">' +
         '<small>Your token</small>' +
@@ -668,13 +705,14 @@ function renderMyOrders() {
         '<div class="muted">' + esc(itemsText(o)) + '</div>' +
         (o.pickupAt ? '<div class="muted small">Pickup at ' + hm12(o.pickupAt.toMillis()) + '</div>' : '') +
       '</div>' +
-      stepsHtml(o) +
+      (showSteps ? stepsHtml(o) : "") +
       cancelBoxHtml(o) +
       '<p class="track-msg">' + statusMessage(o) + '</p>' +
     '</div>';
   }).join("");
   tickCancelTimers();
 }
+
 function watch(id) {
   if (watching[id]) return;
   watching[id] = onSnapshot(doc(db, "orders", id),
@@ -684,9 +722,11 @@ function watch(id) {
       if (o.status === "Done") {
         toast("Token " + o.token + " collected. Thank you!");
         removeId(id);
-      } else if (o.status === "Cancelled") {
+      } else if (o.status === "Cancelled" && o.cancelledBy !== "staff") {
+        // Student's own cancel: nothing more to show
         removeId(id);
       } else {
+        // Active orders, and orders cancelled by staff (kept until the student dismisses them)
         live[id] = o;
         renderMyOrders();
       }
@@ -696,18 +736,24 @@ function watch(id) {
 }
 
 $("my-orders").addEventListener("click", async function (e) {
+  const dismiss = e.target.closest("button[data-dismiss]");
+  if (dismiss) {
+    removeId(dismiss.dataset.dismiss);
+    return;
+  }
   const b = e.target.closest("button[data-cancel-id]");
   if (!b) return;
   const id = b.dataset.cancelId;
   const o = live[id];
   if (!o || !canCancel(o)) {
     toast("This order can no longer be cancelled.");
+    renderMyOrders();
     return;
   }
   if (!confirm("Cancel order token " + o.token + "?")) return;
   b.disabled = true;
   try {
-    await updateDoc(doc(db, "orders", id), { status: "Cancelled" });
+    await updateDoc(doc(db, "orders", id), { status: "Cancelled", cancelledBy: "student" });
     toast("Order cancelled.");
   } catch (err) {
     toast("Could not cancel. Please try again.");

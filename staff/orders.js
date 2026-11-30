@@ -1,6 +1,7 @@
 // staff/orders.js
-// Orders panel: live board (Received / Preparing / Ready), scheduled pickups,
-// queue stats, completed list, End of day button, and the Past daily reports (archive + detail popup).
+// Orders panel: live board (Received / Preparing / Ready), scheduled pickups with countdowns,
+// staff cancel (refunds Green coins used on the order), queue stats, completed list,
+// End of day button, and the Past daily reports (archive + detail popup).
 // Plugs into staff/core.js. Reads state.orders, state.reports and state.greenSubs.
 import {
   collection, doc, updateDoc, setDoc, addDoc, getDocs, onSnapshot,
@@ -14,17 +15,22 @@ import {
 const STATUS_FLOW = ["Received", "Preparing", "Ready", "Done"];
 const NEXT_LABEL = { Received: "Start preparing", Preparing: "Mark ready", Ready: "Mark collected" };
 
-// How many minutes before pickup the counter gets a scheduled order.
-// Read from settings/planner (field: leadMinutes). Falls back to 10 if not set.
+// Minutes before pickup when the counter gets a scheduled order.
+// Read from settings/planner (field: leadMinutes). Falls back to 10.
 const DEFAULT_LEAD_MIN = 10;
 let LEAD_MIN = DEFAULT_LEAD_MIN;
-const TICK_MS = 15000;
+const TICK_MS = 1000;
 
 const fmt12 = new Intl.DateTimeFormat("en-US", { timeZone: "Asia/Dhaka", hour: "numeric", minute: "2-digit", hour12: true });
 function hm12(ms) { return fmt12.format(new Date(ms)); }
+function mmss(ms) {
+  const s = Math.max(0, Math.floor(ms / 1000));
+  return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0");
+}
 
-let scheduled = [];   // orders with status "Scheduled", waiting to be released
-let freshIds = {};    // orders just released (highlighted for a minute)
+let scheduled = [];    // orders with status "Scheduled", earliest pickup first
+let freshIds = {};     // orders just released (highlighted for a minute)
+let schedOpen = false; // is the Schedule list expanded
 
 // ---------- start after login ----------
 onLogin(function () {
@@ -44,6 +50,8 @@ onLogin(function () {
 onRender(renderOrders);
 onAction("advance", function (id) { advanceOrder(id); });
 onAction("releaseNow", function (id) { releaseOne(id, false); });
+onAction("cancelOrder", function (id) { cancelByStaff(id); });
+onAction("toggleSched", function () { schedOpen = !schedOpen; renderScheduled(); });
 $("eod-btn").addEventListener("click", endOfDay);
 
 // ---------- settings (shared with the student page and planner) ----------
@@ -96,6 +104,8 @@ function watchScheduled() {
   );
 }
 
+function releaseTime(o) { return o.pickupAt.toMillis() - LEAD_MIN * 60000; }
+
 function tick() {
   releaseDue();
   renderScheduled();
@@ -105,12 +115,12 @@ function tick() {
 function releaseDue() {
   const t = Date.now();
   scheduled.forEach(function (o) {
-    if (t >= o.pickupAt.toMillis() - LEAD_MIN * 60000) releaseOne(o.id, true);
+    if (t >= releaseTime(o)) releaseOne(o.id, true);
   });
 }
 
 // Moves one scheduled order to "Received" (the counter starts on it).
-// Uses a transaction, so if two staff screens release the same order, it happens only once.
+// Transaction: if two staff screens release the same order, it happens only once.
 async function releaseOne(id, auto) {
   let token = null;
   try {
@@ -139,6 +149,58 @@ async function releaseOne(id, auto) {
   }
 }
 
+// Staff cancels an order (any time before it is collected).
+// Final. Coins used on the order are returned to the student's wallet in the same transaction.
+async function cancelByStaff(id) {
+  const o = state.orders.find(function (x) { return x.id === id; }) || scheduled.find(function (x) { return x.id === id; });
+  if (!o) return;
+  if (!confirm("Cancel order #" + o.token + "? The student will see that staff cancelled it.")) return;
+  try {
+    const ref = doc(db, "orders", id);
+    await runTransaction(db, async function (tx) {
+      const snap = await tx.get(ref);
+      if (!snap.exists()) throw new Error("NOT_FOUND");
+      const d = snap.data();
+      if (d.status === "Cancelled" || d.status === "Done") throw new Error("ALREADY_CLOSED");
+
+      const used = Number(d.coinsUsed) || 0;
+      let wRef = null, w = null;
+      if (used > 0 && d.studentId) {
+        wRef = doc(db, "wallets", d.studentId);
+        const wSnap = await tx.get(wRef);
+        w = wSnap.exists() ? wSnap.data() : { balance: 0, issued: 0, redeemed: 0 };
+      }
+
+      tx.update(ref, {
+        status: "Cancelled",
+        cancelledBy: "staff",
+        cancelUntil: null,
+        cancelledAt: serverTimestamp()
+      });
+
+      if (wRef && w) {
+        tx.set(wRef, {
+          balance: (w.balance || 0) + used,
+          issued: w.issued || 0,
+          redeemed: Math.max(0, (w.redeemed || 0) - used)
+        }, { merge: true });
+        tx.set(doc(collection(db, "wallets", d.studentId, "history")), {
+          text: "Order #" + d.token + " cancelled by staff, coins returned (" + used + ")",
+          delta: used,
+          at: serverTimestamp()
+        });
+      }
+    });
+    toast("Order #" + o.token + " cancelled");
+  } catch (err) {
+    if (err && err.message === "ALREADY_CLOSED") toast("This order is already closed.");
+    else toast("Could not cancel the order. Try again.");
+    console.error(err);
+  }
+}
+
+// The Schedule panel: one header that shows how many are waiting and the next countdown.
+// Opening it lists each scheduled order with its own live countdown.
 function ensureSchedBox() {
   let box = $("sched-box");
   if (box) return box;
@@ -146,7 +208,7 @@ function ensureSchedBox() {
   box.id = "sched-box";
   box.className = "card";
   box.style.marginBottom = "14px";
-  // Placed above the three status columns. Check the position on the page after pasting.
+  // Placed above the three status columns.
   const anchor = $("col-Received").closest(".board") || $("col-Received").parentElement;
   anchor.parentNode.insertBefore(box, anchor);
   return box;
@@ -154,23 +216,43 @@ function ensureSchedBox() {
 
 function renderScheduled() {
   const box = ensureSchedBox();
-  const head = '<h2 style="margin:0 0 8px">Scheduled pickups (' + scheduled.length + ')</h2>';
-  if (!scheduled.length) {
-    box.innerHTML = head + '<div class="empty">No scheduled pickups right now.</div>';
-    return;
-  }
-  box.innerHTML = head + scheduled.map(function (o) {
-    const items = itemsText(o);
-    const releaseAt = hm12(o.pickupAt.toMillis() - LEAD_MIN * 60000);
-    return '<div class="list-row">' +
-      '<span><span class="hl-token">#' + o.token + '</span> ' +
-        '<span class="hl-id">' + esc(o.studentId || "") + '</span> ' +
-        esc(items) +
-        '<div class="muted small">Pickup ' + hm12(o.pickupAt.toMillis()) + ' · goes to counter at ' + releaseAt + '</div>' +
-      '</span>' +
-      '<button class="ghost small" data-act="releaseNow" data-id="' + o.id + '">Release now</button>' +
+  const n = scheduled.length;
+  const next = n ? mmss(releaseTime(scheduled[0]) - Date.now()) : "--:--";
+
+  let html =
+    '<div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap">' +
+      '<div>' +
+        '<div class="eyebrow">Schedule</div>' +
+        '<h2 style="margin:0">Scheduled pickups (' + n + ')</h2>' +
+        '<div class="muted small">' + (n ? "Next release in " + next : "Nothing waiting") + '</div>' +
+      '</div>' +
+      '<button class="ghost small" data-act="toggleSched">' + (schedOpen ? "Hide list" : "Show list") + '</button>' +
     '</div>';
-  }).join("");
+
+  if (schedOpen) {
+    if (!n) {
+      html += '<div class="empty" style="margin-top:10px">No scheduled pickups right now.</div>';
+    } else {
+      html += '<div style="margin-top:10px">' + scheduled.map(function (o) {
+        const left = releaseTime(o) - Date.now();
+        return '<div class="list-row">' +
+          '<span>' +
+            '<span class="hl-token">#' + o.token + '</span> ' +
+            '<span class="hl-id">' + esc(o.studentId || "") + '</span> ' +
+            esc(itemsText(o)) +
+            '<div class="muted small">Pickup ' + hm12(o.pickupAt.toMillis()) +
+              ' · counter gets it at ' + hm12(releaseTime(o)) + '</div>' +
+          '</span>' +
+          '<span style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">' +
+            '<b class="price" style="font-variant-numeric:tabular-nums">' + mmss(left) + '</b>' +
+            '<button class="ghost small" data-act="releaseNow" data-id="' + o.id + '">Release now</button>' +
+            '<button class="ghost small" data-act="cancelOrder" data-id="' + o.id + '">Cancel</button>' +
+          '</span>' +
+        '</div>';
+      }).join("") + '</div>';
+    }
+  }
+  box.innerHTML = html;
 }
 
 // ---------- drawing ----------
@@ -206,7 +288,12 @@ function renderOrders() {
     .slice(0, 10);
   $("done-list").innerHTML = done.length
     ? done.map(function (o) {
-        const tag = o.status === "Cancelled" ? ' <span class="tag red">Cancelled</span>' : "";
+        let tag = "";
+        if (o.status === "Cancelled") {
+          tag = o.cancelledBy === "staff"
+            ? ' <span class="tag red">Cancelled by staff</span>'
+            : ' <span class="tag red">Cancelled by student</span>';
+        }
         return '<div class="list-row">' +
           '<span><span class="hl-token">#' + o.token + '</span>' + tag + ' ' +
             '<span class="hl-id">Student ID: ' + esc(o.studentId || "not given") + '</span> ' +
@@ -228,7 +315,10 @@ function ticketHtml(o) {
       '<div class="meta">' + o.total + ' Tk, ordered at ' + timeText(o) + '</div>' +
       when +
       greenLineHtml(o) +
-      '<button class="small" data-act="advance" data-id="' + o.id + '">' + NEXT_LABEL[o.status] + '</button>' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:6px">' +
+        '<button class="small" data-act="advance" data-id="' + o.id + '">' + NEXT_LABEL[o.status] + '</button>' +
+        '<button class="ghost small" data-act="cancelOrder" data-id="' + o.id + '">Cancel</button>' +
+      '</div>' +
     '</div></div>';
 }
 
